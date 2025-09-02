@@ -18,19 +18,6 @@ import org.altbeacon.beacon.MonitorNotifier
 import org.altbeacon.beacon.Region
 import org.altbeacon.beacon.Settings
 
-// ====================================================================================
-// STEP 1: IMPORT YOUR CUSTOM EDDYSTONE PARSER CLASSES
-// ====================================================================================
-import com.example.eddystone.EddystoneEid
-import com.example.eddystone.EddystoneTlm
-import com.example.eddystone.EddystoneUid
-import com.example.eddystone.EddystoneUrl
-import com.example.eddystone.EddystoneUnknownFrame
-import com.example.eddystone.parsers.EddystoneParser
-import com.example.eddystone.utils.toHexString // This is needed by your data classes
-// ====================================================================================
-
-
 class BeaconReferenceApplication: Application() {
     // A region that looks for any iBeacon.
     // The AltBeacon library will ALSO detect Eddystone beacons configured below
@@ -117,65 +104,65 @@ class BeaconReferenceApplication: Application() {
     }
 
 
-    // ====================================================================================
-    // STEP 3: USE YOUR CUSTOM PARSER ON THE DETECTED BEACON DATA
-    // This is the main integration point.
-    // ====================================================================================
     private val centralRangingObserver = Observer<Collection<Beacon>> { beacons ->
         val rangeAgeMillis = System.currentTimeMillis() - (beacons.firstOrNull()?.lastCycleDetectionTimestamp ?: 0)
         if (rangeAgeMillis < 10000) {
             Log.d(TAG, "Ranged: ${beacons.count()} beacons")
-
             for (beacon: Beacon in beacons) {
-                // The AltBeacon library populates the beacon object with some info
-                Log.d(TAG, "Detected beacon: $beacon about ${beacon.distance} meters away.")
-
-                // Check if this beacon has Eddystone service data (UUID 0xFEAA)
-                val eddystoneServiceData = beacon.getServiceData(EddystoneParser.EDDYSTONE_SERVICE_UUID)
-
-                if (eddystoneServiceData != null) {
-                    Log.d(TAG, "  Beacon contains Eddystone service data. Parsing with custom parser...")
-
-                    // Call your custom parser with the raw service data
-                    val parsedEddystone = EddystoneParser.parse(eddystoneServiceData)
-
-                    when (parsedEddystone) {
-                        is EddystoneUid -> {
-                            Log.i(TAG, "  [CUSTOM PARSER] Eddystone UID Detected:")
-                            Log.i(TAG, "    TX Power: ${parsedEddystone.txPower} dBm")
-                            Log.i(TAG, "    Namespace ID: ${parsedEddystone.namespaceId}")
-                            Log.i(TAG, "    Instance ID: ${parsedEddystone.instanceId}")
+                if (beacon.serviceUuid == 0xfeaa) {
+                    // This is an Eddystone beacon
+                    when (beacon.beaconTypeCode) {
+                        BeaconParser.EDDYSTONE_UID_FRAME_TYPE -> {
+                            // This is an Eddystone-UID frame
+                            Log.i(TAG, "Eddystone-UID detected:")
+                            Log.i(TAG, "  Namespace ID: ${beacon.id2}")
+                            Log.i(TAG, "  Instance ID: ${beacon.id3}")
+                            Log.i(TAG, "  TX Power: ${beacon.txPower} dBm")
+                            Log.d(TAG, "Full beacon data: $beacon")
                         }
-                        is EddystoneUrl -> {
-                            Log.i(TAG, "  [CUSTOM PARSER] Eddystone URL Detected:")
-                            Log.i(TAG, "    TX Power: ${parsedEddystone.txPower} dBm")
-                            Log.i(TAG, "    URL: ${parsedEddystone.url}")
+                        BeaconParser.EDDYSTONE_URL_FRAME_TYPE -> {
+                            // This is an Eddystone-URL frame
+                            val url = BeaconParser.decodeUrl(beacon.id1.toByteArray())
+                            Log.i(TAG, "Eddystone-URL detected:")
+                            Log.i(TAG, "  URL: $url")
+                            Log.i(TAG, "  TX Power: ${beacon.txPower} dBm")
+                            Log.d(TAG, "Full beacon data: $beacon")
                         }
-                        is EddystoneTlm -> {
-                            Log.i(TAG, "  [CUSTOM PARSER] Eddystone TLM Detected:")
-                            Log.i(TAG, "    Version: ${parsedEddystone.version}")
-                            Log.i(TAG, "    Temperature: ${parsedEddystone.temperatureCelsius} °C")
-                            Log.i(TAG, "    Voltage: ${parsedEddystone.voltageMv} mV")
-                            Log.i(TAG, "    Advertising Count: ${parsedEddystone.advertisingCount}")
-                            Log.i(TAG, "    Uptime: ${parsedEddystone.uptimeSeconds} seconds")
+                        BeaconParser.EDDYSTONE_TLM_FRAME_TYPE -> {
+                            // This is an Eddystone-TLM frame
+                            Log.i(TAG, "Eddystone-TLM detected:")
+                            if (beacon.extraDataFields.size >= 5) {
+                                val version = beacon.extraDataFields[0]
+                                val voltage = beacon.extraDataFields[1]
+                                val temp = beacon.extraDataFields[2]
+                                val advCount = beacon.extraDataFields[3]
+                                val uptime = beacon.extraDataFields[4]
+                                val tempCelsius = if (temp > 32767) temp - 65536 else temp
+                                Log.i(TAG, "  Version: $version")
+                                Log.i(TAG, "  Voltage: $voltage mV")
+                                Log.i(TAG, "  Temperature: ${tempCelsius / 256.0f} C")
+                                Log.i(TAG, "  Advertising PDU count: $advCount")
+                                Log.i(TAG, "  Uptime: $uptime tenths of a second")
+                            } else {
+                                Log.w(TAG, "  Invalid TLM frame. Data: ${beacon.extraDataFields}")
+                            }
+                            Log.d(TAG, "Full beacon data: $beacon")
                         }
-                        is EddystoneEid -> {
-                            Log.i(TAG, "  [CUSTOM PARSER] Eddystone EID Detected:")
-                            Log.i(TAG, "    TX Power: ${parsedEddystone.txPower} dBm")
-                            Log.i(TAG, "    Ephemeral ID: ${parsedEddystone.ephemeralIdHex}")
+                        BeaconParser.EDDYSTONE_EID_FRAME_TYPE -> {
+                            // This is an Eddystone-EID frame
+                            Log.i(TAG, "Eddystone-EID detected:")
+                            Log.i(TAG, "  Ephemeral ID: ${beacon.id1}")
+                            Log.i(TAG, "  TX Power: ${beacon.txPower} dBm")
+                            Log.d(TAG, "Full beacon data: $beacon")
                         }
-                        is EddystoneUnknownFrame -> {
-                            Log.w(TAG, "  [CUSTOM PARSER] Detected an Unknown Eddystone Frame:")
-                            Log.w(TAG, "    Frame Type Byte: 0x%02X".format(parsedEddystone.frameTypeByte))
-                            Log.w(TAG, "    Raw Data: ${parsedEddystone.rawData.toHexString()}")
-                        }
-                        null -> {
-                            Log.e(TAG, "  [CUSTOM PARSER] Failed to parse Eddystone service data.")
+                        else -> {
+                             Log.d(TAG, "Unknown eddystone frame type: ${beacon.beaconTypeCode}")
+                             Log.d(TAG, "Full beacon data: $beacon")
                         }
                     }
                 } else {
-                    // This is likely an iBeacon or another type that doesn't use the Eddystone service UUID
-                    Log.d(TAG, "  Beacon is not Eddystone (no 0xFEAA service data).")
+                    Log.i(TAG, "Detected a non-Eddystone beacon: id1: ${beacon.id1} id2: ${beacon.id2} id3: ${beacon.id3}")
+                    Log.d(TAG, "Full beacon data: $beacon")
                 }
                 Log.d(TAG, "----------------------------------------------------")
             }
